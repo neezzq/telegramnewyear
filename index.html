@@ -31,18 +31,22 @@ h1 i{display:inline-block;width:1.5px;height:1.08em;margin-left:3px;background:#
 #music svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #music.on .mute,#music.off .wave{display:none}
 #music :focus-visible{outline:2px solid #ffb3d9;border-radius:8px}
-#gate{position:fixed;inset:0;z-index:1;border:0;padding:16px;background:none;color:#e6dfe3;cursor:pointer;
-  font:300 clamp(19px,5.6vw,26px)/1.3 Onest,system-ui,sans-serif;letter-spacing:.02em;animation:breathe 2.4s ease-in-out infinite}
+#gate{position:fixed;inset:0;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
+  border:0;padding:0 16px calc(env(safe-area-inset-bottom,0px) + 13vh);background:none;cursor:pointer;outline:0;-webkit-appearance:none}
+#gate span{padding:15px 34px;border-radius:99px;background:#d11a7f;color:#fff;font:300 20px/1.2 Onest,system-ui,sans-serif;letter-spacing:.02em;
+  box-shadow:0 0 34px rgba(239,42,150,.5);animation:breathe 2.4s ease-in-out infinite}
+#gate:active span{background:#ef2a96}
+#gate:focus-visible span{outline:2px solid #ffb3d9;outline-offset:4px}
 #gate[hidden]{display:none}
-@keyframes breathe{50%{opacity:.45}}
-@media(prefers-reduced-motion:reduce){#gate{animation:none}}
+@keyframes breathe{50%{transform:scale(1.045)}}
+@media(prefers-reduced-motion:reduce){#gate span{animation:none}}
 </style>
 </head>
 <body>
 <canvas id="cv" role="img" aria-label="Ёлка из букв, которая превращается в сердце"></canvas>
 <h1 id="title"><span></span><i></i></h1>
 <div id="stage"></div>
-<button id="gate" type="button" hidden>нажми, чтобы открыть</button>
+<button id="gate" type="button"><span>открыть подарок</span></button>
 <div id="music">
   <button id="sound" type="button" aria-label="Музыка"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="mute" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
   <a id="track" target="_blank" rel="noopener">Wham! — Last Christmas</a>
@@ -50,8 +54,10 @@ h1 i{display:inline-block;width:1.5px;height:1.08em;margin-left:3px;background:#
 <script>
 {
 /* ───────── здесь можно поменять слова ───────── */
+const TITLE_GIFT  = 'для тебя';                  // начальное меню с подарком
 const TITLE_TREE  = 'с новым годом, любимая';
 const TITLE_HEART = 'я тебя люблю';
+const WORD_GIFT   = 'для тебя ';                 // буквы, из которых сделан подарок
 const WORD_TREE   = 'с новым годом любимая ';   // буквы, из которых сделана ёлка
 const WORD_HEART  = 'люблю тебя ';               // буквы, из которых сделано сердце
 
@@ -115,7 +121,7 @@ const cv = $('cv'), ctx = cv.getContext('2d');
 const g1 = document.createElement('canvas'), g2 = document.createElement('canvas');
 const c1 = g1.getContext('2d'), c2 = g2.getContext('2d');
 let sharp = 3, W, H, D, CW, CH, cols, rows, cx, cy, S, col, dep, chr, img, atlas, tiles;
-const CHARS = [...new Set(WORD_TREE + WORD_HEART + '*:·.')].filter(c => c !== ' ');
+const CHARS = [...new Set(WORD_GIFT + WORD_TREE + WORD_HEART + '*:·.')].filter(c => c !== ' ');
 const chIndex = new Map(CHARS.map((c, i) => [c, i]));
 
 function resize() {
@@ -162,6 +168,44 @@ let OY = 0;                                           // сдвиг центра
 function project(x, y, z) {                           // z — к зрителю
   const yy = y * cp - z * sp, zz = y * sp + z * cp, k = 3.6 / (3.6 - zz);
   return [cx + x * k * S * .9, cy + (OY - yy * k * .9) * S, -zz];
+}
+
+/* ── Подарок в начальном меню ── */
+const BOX = 1.12;
+function paintGift(t) {
+  WORD = WORD_GIFT; OY = -.09;
+  const yaw = calm ? .55 : .55 + .4 * sin(t * .7) + (pressed ? .05 * sin(t * 42) : 0), lift = calm ? 0 : .025 * sin(t * 1.7);
+  const dot = (x, y, z, near, pal, s) => {
+    const c = cos(yaw), n = sin(yaw), [px, py, d] = project((x * c + z * n) * BOX, (y + lift) * BOX, (z * c - x * n) * BOX);
+    put(px, py, d - near, pal(s), s > .55);
+  };
+  const light = (x, y, z) => { const c = cos(yaw), n = sin(yaw); return max(0, (x * c + z * n) * LX + y * LY + (z * c - x * n) * LZ); };
+  const st = .8 * CW / (S * .9 * BOX), R = .078;                                  // шаг точек и полуширина ленты
+  for (const [h, y0, y1, lid] of [[.40, -.44, .17, 0], [.45, .13, .30, 1]]) {
+    for (let k = 0; k < 4; k++) {
+      const nx = [0, 1, 0, -1][k], nz = [1, 0, -1, 0][k];
+      if (nz * cos(yaw) - nx * sin(yaw) < 0) continue;
+      const l = light(nx, 0, nz);
+      for (let u = -h; u <= h; u += st) for (let y = y0; y <= y1; y += st * 1.4) {
+        const g = (y - y0) / (y1 - y0), s = .17 + .95 * l ** 1.25 * mix(.7, 1.05, g) - (!lid && g > .84 ? .13 : 0);
+        abs(u) < R ? dot(nx * h + nz * u, y, nz * h - nx * u, .01, GOLD, s + .27) : dot(nx * h + nz * u, y, nz * h - nx * u, 0, PINK, s);
+      }
+    }
+    if (lid) for (let u = -h; u <= h; u += st) for (let v = -h; v <= h; v += st)
+      abs(u) < R || abs(v) < R ? dot(u, y1, v, .01, GOLD, .82) : dot(u, y1, v, 0, PINK, .70);
+  }
+  // бант: две петли и узел
+  for (const side of [-1, 1]) for (let i = 0; i < 46; i++) for (let j = 0; j < 12; j++) {
+    const a = i / 46 * 2 * PI, b = j / 12 * 2 * PI, ex = cos(a), ey = sin(a), w = .052;
+    const x = side * (.165 + .165 * ex) , y = .42 + .105 * ey + .10 * (1 + ex) * .5;
+    const nx = side * ex * cos(b) * .55, ny = ey * cos(b), nz = sin(b);
+    dot(x + nx * w, y + ny * w, nz * w * 1.7, .02, GOLD, .34 + .72 * light(nx, ny, nz) ** 1.4);
+  }
+  for (let i = 0; i < 9; i++) for (let j = 0; j < 16; j++) {
+    const a = PI * (i + .5) / 9, b = j / 16 * 2 * PI, nx = sin(a) * cos(b), ny = cos(a), nz = sin(a) * sin(b);
+    dot(nx * .075, .385 + ny * .07, nz * .075, .05, GOLD, .4 + .6 * light(nx, ny, nz));
+  }
+  halo(cx, cy, S * 1.35, .13 + (calm ? 0 : .04 * sin(t * 2.6)), '255,60,150');
 }
 
 /* ── Ёлка ── */
@@ -369,7 +413,9 @@ function title(t, clock) {
   const typed = (s, from, per = .075) => s.slice(0, clamp(floor((t - from) / per), 0, s.length));
   const erased = (s, from) => s.slice(0, max(0, s.length - floor((t - from) / .03)));
   let s, busy;
-  if (t < T.blow + .9)       { s = typed(TITLE_TREE, .5);  busy = t > .5 && s.length < TITLE_TREE.length; }
+  if (hold)                  { s = TITLE_GIFT.slice(0, max(0, floor((clock - .5) / .1))); busy = s.length < TITLE_GIFT.length; }
+  else if (!lap && t < .5)   { s = erased(TITLE_GIFT, .05); busy = true; }
+  else if (t < T.blow + .9)       { s = typed(TITLE_TREE, .5);  busy = t > .5 && s.length < TITLE_TREE.length; }
   else if (t < T.title2)     { s = erased(TITLE_TREE, T.blow + .9); busy = s.length > 0; }
   else if (t < LOOP - .75)   { s = typed(TITLE_HEART, T.title2, .1); busy = s.length < TITLE_HEART.length; }
   else                       { s = erased(TITLE_HEART, LOOP - .75); busy = s.length > 0; }
@@ -385,9 +431,14 @@ function cue(name, when, t, style) {
 let lap = 0;
 function draw(clock) {
   if (!tiles) return;
+  if (hold) {                                          // меню: ждём нажатия
+    wipe(); extras.length = free.length = 0; paintGift(sky);
+    snow(sky); flush(ease(sky / .9)); title(0, sky); return;
+  }
   lap = floor(clock / LOOP); const t = clock % LOOP;
+  const gift = clock < 3.3 && snapshot('gift', paintGift, opened);      // подарок рассыпается, пока растёт ёлка
   let alpha = 1;
-  if (t < T.blow) { wipe(); extras.length = free.length = 0; if (calm) alpha = ease(t / 1.5); paintTree(calm ? T.blow : t, calm); }
+  if (t < T.blow) { wipe(); extras.length = free.length = 0; if (calm) alpha = ease(t / 1.5); paintTree(calm ? T.blow : t, calm); if (gift) { fly(gift, t, 1); dim(gift, 1 - t / .9); } }
   else {
     const tree = t < T.blow + 3.3 && snapshot('tree', paintTree, T.blow);
     const heart = t >= T.gather && snapshot('heart', paintHeart, T.heart);
@@ -404,20 +455,24 @@ function draw(clock) {
   for (let i = 0; LUB + BEAT * i < T.end; i++) cue('beat' + i, LUB + BEAT * i, t, 'soft');
 }
 
+let hold = true, pressed = false, opened = 0;          // меню открыто, кнопка нажата, когда открыли
 let clock = 0, sky = 0, last = 0, slow = .016;         // sky идёт всегда: снег и курсор
 
 /* ── Музыка ── */
 const song = new Audio(), music = $('music');
 song.preload = 'auto'; song.loop = true; song.src = SONG; $('track').href = SONG_PAGE;
-let wanted = true, sought = 0, hold = true;        // hold: ждём песню, чтобы начать вместе с ней
+let wanted = true, sought = 0;
 const cueSong = () => { const t = clock % LOOP; sought = clock; if (abs(song.currentTime - t) > .3) song.currentTime = t; };
 const play = () => { cueSong(); return song.play().then(() => { cueSong(); music.className = 'on'; }); };
-const start = blocked => {
-  const go = () => { clearTimeout(late); hold = false; };
+// кнопка в меню: песня и ёлка начинаются вместе (нажатие разрешает звук на любом телефоне)
+$('gate').onclick = () => {
+  if (pressed) return;
+  pressed = true; $('gate').hidden = true; haptic('light');
+  if (song.error) { wanted = true; song.load(); }
+  const go = () => { clearTimeout(late); if (hold) { hold = false; opened = sky; } };
   const late = setTimeout(go, 2500);                                       // медленная сеть: песня догонит
-  play().then(go, e => { if (e.name === 'NotAllowedError' && blocked) { clearTimeout(late); blocked(); } else go(); });
+  play().then(go, go);
 };
-$('gate').onclick = () => { $('gate').hidden = true; start(); };
 $('sound').onclick = e => {
   e.stopPropagation(); wanted = song.paused;
   if (wanted) play().catch(() => {}); else { song.pause(); music.className = 'off'; }
@@ -437,11 +492,10 @@ function tick(now) {
   const dt = min(.05, last ? (now - last) / 1000 : 0); last = now; sky += dt; if (!hold) clock += follow(dt);
   // слабый телефон: если кадры не успевают, снижаем чёткость
   slow = mix(slow, dt, .04);
-  if (slow > .03 && clock > 2 && min(sharp, devicePixelRatio) > 1.5) { sharp = min(sharp, devicePixelRatio) - .5; slow = .016; resize(); }
+  if (slow > .03 && sky > 2 && min(sharp, devicePixelRatio) > 1.5) { sharp = min(sharp, devicePixelRatio) - .5; slow = .016; resize(); }
   draw(clock); requestAnimationFrame(tick);
 }
 const boot = () => { resize(); new ResizeObserver(resize).observe($('stage')); addEventListener('resize', resize); requestAnimationFrame(tick); tg('web_app_ready');
-  start(() => { $('gate').hidden = false; });                              // звук без касания запрещён: просим одно нажатие
 };
 Promise.race([
   Promise.all(['700 12px "JB Mono"', '300 20px Onest'].map(f => document.fonts.load(f, 'ёa'))),

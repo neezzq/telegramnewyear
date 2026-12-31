@@ -23,6 +23,7 @@ button:disabled{opacity:.55;cursor:default}
 :focus-visible{outline:2px solid #ffa6d6;outline-offset:2px}
 #say{min-height:24px;margin:20px 0 14px;color:#ffc9e4;overflow-wrap:anywhere}
 #say.bad{color:#ff8a8a}
+#test{display:block;margin:0 0 16px;padding:12px 0;color:#ffa6d6}#test[hidden]{display:none}
 #list{display:grid;gap:10px}
 #list button{display:block;width:100%;padding:12px 14px;background:#1a1217;color:#fff;text-align:left;overflow-wrap:anywhere}
 #list small{display:block;color:#a89fa5;font-size:13px}
@@ -35,13 +36,14 @@ button:disabled{opacity:.55;cursor:default}
   <form id="form">
     <label>Токен бота от @BotFather
       <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
-    <label>Короткое имя мини-аппы из /newapp
-      <input id="app" value="love" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <label>Короткое имя мини-аппы (последний ответ в /newapp). Не помнишь — оставь пустым
+      <input id="app" placeholder="например, love" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
     <label>Надпись на кнопке
       <input id="text" value="открыть" autocomplete="off" required></label>
     <button id="go">Найти мои сообщения</button>
   </form>
   <div id="say" role="status"></div>
+  <a id="test" target="_blank" rel="noopener" hidden>Проверить ссылку: должна открыться открытка</a>
   <div id="list"></div>
 </main>
 <script>
@@ -69,6 +71,13 @@ async function api(method, params = {}) {
 }
 
 const links = new Map(), found = new Map();      // подключения и мои сообщения
+// ссылка на мини-аппу: по короткому имени или на главную мини-аппу бота
+const appLink = () => {
+  const name = $('app').value.trim().replace(/[/]+$/, '').split('/').pop().replace(/[?].*$/, '');
+  if (name) return `https://t.me/${bot.username}/${name}`;
+  if (bot.has_main_web_app) return `https://t.me/${bot.username}?startapp`;
+  throw Error('Впиши короткое имя мини-аппы. Посмотреть его можно в @BotFather: отправь /myapps и выбери свою.');
+};
 let bot = null, offset = 0, run = 0;
 
 async function collect() {
@@ -89,9 +98,9 @@ function show() {
   const items = [...found.values()].sort((a, b) => b.m.date - a.m.date).slice(0, 8);
   $('list').replaceChildren(...items.map(item => {
     const b = document.createElement('button'), s = document.createElement('small'), {m} = item;
-    b.type = 'button'; b.disabled = !!item.busy || !!item.done;
+    b.type = 'button'; b.disabled = !!item.busy;
     s.textContent = [m.chat.first_name, m.chat.last_name].filter(Boolean).join(' ') + ', ' +
-      new Date(m.date * 1000).toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'}) + (item.done ? ' · кнопка добавлена' : '');
+      new Date(m.date * 1000).toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'}) + (item.done ? ' · кнопка есть, нажми, чтобы заменить' : '');
     b.append(m.text || m.caption || 'сообщение без текста', s);
     b.onclick = () => attach(item);
     return b;
@@ -106,9 +115,9 @@ async function attach(item) {
     if (link.is_enabled === false) throw Error('Бот отключён от аккаунта. Подключи его снова в настройках Telegram.');
     await api('editMessageReplyMarkup', {
       business_connection_id: item.id, chat_id: item.m.chat.id, message_id: item.m.message_id,
-      reply_markup: {inline_keyboard: [[{text: $('text').value.trim(), url: `https://t.me/${bot.username}/${$('app').value.trim()}`}]]},
+      reply_markup: {inline_keyboard: [[{text: $('text').value.trim(), url: appLink()}]]},
     });
-    item.done = true; say('Готово. Открой чат: под сообщением появилась кнопка.');
+    item.done = true; say('Готово. Открой чат и проверь кнопку под сообщением.');
   } catch (e) { say(e.message, true); }
   item.busy = false; show();
 }
@@ -117,7 +126,7 @@ $('form').onsubmit = async e => {
   e.preventDefault();
   const me = ++run; $('go').disabled = true; say('Ищу…');
   try {
-    bot = await api('getMe');
+    bot = await api('getMe'); $('test').href = appLink(); $('test').hidden = false;
     if (me === run) $('go').disabled = false;
     while (me === run) {
       await collect(); if (me !== run) break; show();

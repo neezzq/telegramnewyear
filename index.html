@@ -21,13 +21,26 @@ h1{position:relative;margin:0;padding:calc(env(safe-area-inset-top,0px) + clamp(
   font:300 clamp(20px,6.2vw,30px)/1.25 Onest,system-ui,sans-serif;letter-spacing:.02em;text-align:center;
   min-height:calc(env(safe-area-inset-top,0px) + clamp(26px,7vh,72px) + 1.25em)}
 h1 i{display:inline-block;width:1.5px;height:1.08em;margin-left:3px;background:#ffb3d9;vertical-align:-.18em}
-#stage{flex:1;width:100%;margin-bottom:calc(env(safe-area-inset-bottom,0px) + 4vh)}
+#stage{flex:1;width:100%}
+#music{position:relative;display:flex;align-items:center;justify-content:center;gap:2px;min-height:44px;
+  margin-bottom:calc(env(safe-area-inset-bottom,0px) + 8px);font:400 13px/1.3 system-ui,sans-serif;color:#94898f;visibility:hidden}
+#music.ask,#music.on,#music.off{visibility:visible}
+#music a{padding:12px 8px;color:inherit;text-decoration:none}
+#music button{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:none;color:inherit;cursor:pointer}
+#music svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#music.ask a,#music.ask button,#music:not(.ask) span,#music.on .mute,#music.off .wave{display:none}
+#music :focus-visible{outline:2px solid #ffb3d9;border-radius:8px}
 </style>
 </head>
 <body>
 <canvas id="cv" role="img" aria-label="Ёлка из букв, которая превращается в сердце"></canvas>
 <h1 id="title"><span></span><i></i></h1>
 <div id="stage"></div>
+<div id="music">
+  <span>нажми на экран, чтобы включить музыку</span>
+  <button id="sound" type="button" aria-label="Музыка"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/><path class="mute" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+  <a id="track" target="_blank" rel="noopener">Wham! — Last Christmas</a>
+</div>
 <script>
 {
 /* ───────── здесь можно поменять слова ───────── */
@@ -35,10 +48,15 @@ const TITLE_TREE  = 'с новым годом, любимая';
 const TITLE_HEART = 'я тебя люблю';
 const WORD_TREE   = 'с новым годом любимая ';   // буквы, из которых сделана ёлка
 const WORD_HEART  = 'люблю тебя ';               // буквы, из которых сделано сердце
+
+/* Музыка: официальный 30-секундный фрагмент, играет прямо с сервера Apple Music */
+const SONG      = 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/ee/c6/00/eec600d3-346a-03c7-55bd-717926c500c5/mzaf_9501757394094213712.plus.aac.p.m4a';
+const SONG_PAGE = 'https://music.apple.com/us/album/last-christmas-pudding-mix/1775741745?i=1775741902';
+const BEAT = 1.1234, BEAT0 = .055;               // два удара такта (106,8 BPM) и сдвиг первого
 /* ─────────────────────────────────────────────── */
 
-const LOOP = 24.5;
-const T = {grow:.7, star:5, blow:12, title2:13.9, gather:13.7, heart:16.9, end:22};
+const LOOP = 30;                                      // ровно длина фрагмента
+const T = {grow:.7, star:5.11, blow:12, title2:13.9, gather:13.7, heart:16.4, end:26.75};
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const $ = id => document.getElementById(id);
@@ -241,11 +259,11 @@ for (let i = 0; i < 200; i++) for (let j = 1; j <= 40; j++) for (const face of [
   HEART.push([hx * q, hy * q, face * bulge * .46 * (.55 + .45 * n0), nx / nl, ny / nl, nz / nl]);
 }
 const thump = p => Math.exp(-(((p - .10) / .055) ** 2)) + .65 * Math.exp(-(((p - .34) / .07) ** 2));
-const BEAT = 1.15;
+const LUB = BEAT0 + BEAT * 15;                        // первый удар сердца, на сильную долю
 function paintHeart(t) {
   WORD = WORD_HEART;
   const live = max(0, t - T.heart), yaw = calm ? 0 : .62 * sin(live * 1.15);
-  const p = live > .25 ? ((live - .25) / BEAT) % 1 : 0.7, b = calm ? 0 : thump(p);
+  const p = t > LUB - .1 * BEAT ? ((t - LUB) / BEAT + .1) % 1 : .7, b = calm ? 0 : thump(p);
   const k = .79 * (1 + .075 * b), c = cos(yaw), s = sin(yaw);
   for (const [x, y, z, nx, ny, nz] of HEART) {
     const zz = -x * s + z * c, mz = -nx * s + nz * c;
@@ -377,18 +395,47 @@ function draw(clock) {
   }
   snow(clock); flush(alpha); title(t, clock);
   cue('star' , T.star, t, 'medium');
-  for (let i = 0; i < 4; i++) cue('beat' + i, T.heart + .25 + BEAT * (i + .1), t, 'soft');
+  for (let i = 0; LUB + BEAT * i < T.end; i++) cue('beat' + i, LUB + BEAT * i, t, 'soft');
 }
 
 let clock = 0, last = 0, slow = .016;
+
+/* ── Музыка ── */
+const song = new Audio(), music = $('music');
+song.preload = 'auto'; song.loop = true; song.src = SONG; $('track').href = SONG_PAGE;
+let wanted = true, sought = 0;
+const play = () => {
+  try { song.currentTime = clock % LOOP; } catch (e) {}
+  sought = clock;
+  return song.play().then(() => { music.className = 'on'; }, e => {
+    if (e.name === 'NotAllowedError' && wanted) music.className = 'ask';   // телефон просит сначала коснуться экрана
+  });
+};
+const touch = () => { if (music.className === 'ask') play(); };
+for (const e of ['touchend', 'click', 'keydown']) document.addEventListener(e, touch);
+$('sound').onclick = e => {
+  e.stopPropagation(); wanted = song.paused;
+  if (wanted) play(); else { song.pause(); music.className = 'off'; }
+};
+song.onerror = () => { wanted = false; music.className = ''; };            // нет связи: просто тишина
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) song.pause(); else if (wanted && music.className === 'on') play();
+});
+// анимация мягко подстраивается под песню, чтобы сердце билось в такт
+function follow(dt) {
+  if (song.paused || song.seeking || song.readyState < 3) return dt;
+  const d = ((song.currentTime - clock % LOOP + LOOP * 1.5) % LOOP) - LOOP / 2;
+  if (abs(d) > 1.2 && clock - sought > 3) { song.currentTime = clock % LOOP; sought = clock; return dt; }
+  return dt * (1 + clamp(d * 2, -.12, .12));
+}
 function tick(now) {
-  const dt = min(.05, last ? (now - last) / 1000 : 0); last = now; clock += dt;
+  const dt = min(.05, last ? (now - last) / 1000 : 0); last = now; clock += follow(dt);
   // слабый телефон: если кадры не успевают, снижаем чёткость
   slow = mix(slow, dt, .04);
   if (slow > .03 && clock > 2 && min(sharp, devicePixelRatio) > 1.5) { sharp = min(sharp, devicePixelRatio) - .5; slow = .016; resize(); }
   draw(clock); requestAnimationFrame(tick);
 }
-const boot = () => { resize(); new ResizeObserver(resize).observe($('stage')); addEventListener('resize', resize); requestAnimationFrame(tick); tg('web_app_ready'); };
+const boot = () => { resize(); new ResizeObserver(resize).observe($('stage')); addEventListener('resize', resize); requestAnimationFrame(tick); tg('web_app_ready'); play(); };
 Promise.race([
   Promise.all(['700 12px "JB Mono"', '300 20px Onest'].map(f => document.fonts.load(f, 'ёa'))),
   new Promise(r => setTimeout(r, 1500)),

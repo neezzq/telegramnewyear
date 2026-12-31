@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Кнопка под сообщением</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- страница может обращаться только к Telegram, больше никуда -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://api.telegram.org; form-action 'none'; base-uri 'none'">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#000;color:#ece6ea;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:460px;margin:auto;padding:36px 20px 60px}
+h1{margin:0 0 6px;font-size:28px;font-weight:400;line-height:1.15}
+p{margin:0 0 22px;color:#a89fa5}
+label{display:block;margin:0 0 16px;color:#a89fa5;font-size:14px}
+input{display:block;width:100%;height:48px;margin-top:6px;padding:0 14px;border:1px solid #33292f;border-radius:12px;background:#120d10;color:#fff;font:inherit;font-size:16px}
+button{min-height:48px;border:0;border-radius:12px;font:inherit;cursor:pointer}
+#go{width:100%;background:#ef2a96;color:#fff;font-weight:600}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:2px solid #ffa6d6;outline-offset:2px}
+#say{min-height:24px;margin:20px 0 14px;color:#ffc9e4;overflow-wrap:anywhere}
+#say.bad{color:#ff8a8a}
+#list{display:grid;gap:10px}
+#list button{display:block;width:100%;padding:12px 14px;background:#1a1217;color:#fff;text-align:left;overflow-wrap:anywhere}
+#list small{display:block;color:#a89fa5;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Кнопка под сообщением</h1>
+  <p>Выбери своё сообщение, и под ним появится кнопка с мини-аппой. Токен никуда не сохраняется и уходит только в Telegram.</p>
+  <form id="form">
+    <label>Токен бота от @BotFather
+      <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <label>Короткое имя мини-аппы из /newapp
+      <input id="app" value="love" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
+    <label>Надпись на кнопке
+      <input id="text" value="открыть" autocomplete="off" required></label>
+    <button id="go">Найти мои сообщения</button>
+  </form>
+  <div id="say" role="status"></div>
+  <div id="list"></div>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const say = (text, bad) => { $('say').textContent = text; $('say').className = bad ? 'bad' : ''; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+const HINTS = [
+  [/^(unauthorized|not found)/i, 'Токен не подошёл. Скопируй его из @BotFather целиком, вместе с цифрами до двоеточия.'],
+  [/conflict/i, 'Этот бот уже где-то запущен. Создай для поздравления отдельного бота.'],
+  [/not modified/i, 'Под этим сообщением уже есть такая кнопка.'],
+  [/business|right|forbidden|can't be edited|peer/i, 'Telegram не разрешил изменить сообщение. Проверь, что в настройках подключения боту разрешено отвечать на сообщения и что она писала тебе за последние сутки.'],
+];
+async function api(method, params = {}) {
+  let answer;
+  try {
+    const body = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) body.set(k, typeof v === 'object' ? JSON.stringify(v) : v);
+    answer = await (await fetch(`https://api.telegram.org/bot${$('token').value.trim()}/${method}`, {method: 'POST', body})).json();
+  } catch (e) { throw Error('Не получилось связаться с Telegram. Проверь интернет или включи VPN.'); }
+  if (answer.ok) return answer.result;
+  const d = answer.description || 'неизвестная ошибка', hint = HINTS.find(([re]) => re.test(d));
+  throw Error((hint ? hint[1] + ' ' : '') + `(Telegram: ${d})`);
+}
+
+const links = new Map(), found = new Map();      // подключения и мои сообщения
+let bot = null, offset = 0, run = 0;
+
+async function collect() {
+  const updates = await api('getUpdates', {limit: 100, timeout: 0, ...(offset && {offset}),
+    allowed_updates: ['business_connection', 'business_message', 'edited_business_message']});
+  if (updates.length === 100) offset = updates[99].update_id + 1;
+  for (const u of updates) {
+    if (u.business_connection) links.set(u.business_connection.id, u.business_connection);
+    const m = u.business_message || u.edited_business_message;
+    if (!m) continue;
+    const id = m.business_connection_id;
+    if (!links.has(id)) links.set(id, await api('getBusinessConnection', {business_connection_id: id}));
+    if (m.from?.id === links.get(id).user.id) found.set(`${id}/${m.chat.id}/${m.message_id}`, {...found.get(`${id}/${m.chat.id}/${m.message_id}`), m, id});
+  }
+}
+
+function show() {
+  const items = [...found.values()].sort((a, b) => b.m.date - a.m.date).slice(0, 8);
+  $('list').replaceChildren(...items.map(item => {
+    const b = document.createElement('button'), s = document.createElement('small'), {m} = item;
+    b.type = 'button'; b.disabled = !!item.busy || !!item.done;
+    s.textContent = [m.chat.first_name, m.chat.last_name].filter(Boolean).join(' ') + ', ' +
+      new Date(m.date * 1000).toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'}) + (item.done ? ' · кнопка добавлена' : '');
+    b.append(m.text || m.caption || 'сообщение без текста', s);
+    b.onclick = () => attach(item);
+    return b;
+  }));
+}
+
+async function attach(item) {
+  run++;                                          // больше не ищем
+  item.busy = true; show();
+  try {
+    const link = links.get(item.id);
+    if (link.is_enabled === false) throw Error('Бот отключён от аккаунта. Подключи его снова в настройках Telegram.');
+    await api('editMessageReplyMarkup', {
+      business_connection_id: item.id, chat_id: item.m.chat.id, message_id: item.m.message_id,
+      reply_markup: {inline_keyboard: [[{text: $('text').value.trim(), url: `https://t.me/${bot.username}/${$('app').value.trim()}`}]]},
+    });
+    item.done = true; say('Готово. Открой чат: под сообщением появилась кнопка.');
+  } catch (e) { say(e.message, true); }
+  item.busy = false; show();
+}
+
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const me = ++run; $('go').disabled = true; say('Ищу…');
+  try {
+    bot = await api('getMe');
+    if (me === run) $('go').disabled = false;
+    while (me === run) {
+      await collect(); if (me !== run) break; show();
+      say(found.size ? 'Нажми на сообщение, под которым нужна кнопка.'
+        : links.size ? 'Бот подключён. Теперь напиши ей сообщение, оно появится здесь.'
+        : 'Пока пусто. Подключи бота к аккаунту в настройках Telegram и напиши ей сообщение, оно появится здесь.');
+      await wait(2500);
+    }
+  } catch (e) { if (me === run) say(e.message, true); }
+  $('go').disabled = false;
+};
+}
+</script>
+</body>
+</html>
